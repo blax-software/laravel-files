@@ -2,6 +2,7 @@
 
 namespace Blax\Files\Tests\Unit;
 
+use Workbench\App\Models\Article;
 use Blax\Files\Enums\FileLinkType;
 use Blax\Files\Models\Filable;
 use Blax\Files\Models\File;
@@ -206,5 +207,62 @@ class FilableModelTest extends TestCase
         ]);
 
         $this->assertEquals($file->id, $filable->file->id);
+    }
+
+    // ─── relations and order ───────────────────────────────────────
+
+    public function test_a_pivot_leads_to_its_file_and_its_owner()
+    {
+        $article = Article::create(['title' => 'A']);
+        $file = File::create(['name' => 'one']);
+        $article->attachFile($file);
+
+        $filable = Filable::sole();
+
+        $this->assertTrue($filable->file->is($file));
+        $this->assertTrue($filable->filable->is($article));
+    }
+
+    public function test_set_as_is_saved_by_default()
+    {
+        Article::create(['title' => 'A'])->attachFile(File::create(['name' => 'one']), 'draft');
+
+        Filable::sole()->setAs(FileLinkType::Banner);
+
+        $this->assertSame(FileLinkType::Banner, Filable::sole()->getLinkType());
+    }
+
+    public function test_set_order_is_saved_unless_told_otherwise()
+    {
+        Article::create(['title' => 'A'])->attachFile(File::create(['name' => 'one']));
+        $filable = Filable::sole();
+
+        $filable->setOrder(5);
+        $this->assertSame(5, $filable->fresh()->order);
+
+        $filable->setOrder(9, save: false);
+        $this->assertSame(9, $filable->order);
+        $this->assertSame(5, $filable->fresh()->order);
+    }
+
+    public function test_pivots_come_in_order_with_the_unordered_last()
+    {
+        $article = Article::create(['title' => 'A']);
+        foreach (['none' => null, 'second' => 2, 'first' => 1] as $role => $order) {
+            $article->attachFile(File::create(['name' => $role]), $role, $order);
+        }
+
+        $this->assertSame(['first', 'second', 'none'], Filable::pluck('as')->all());
+    }
+
+    public function test_the_order_column_is_quoted_for_mysql()
+    {
+        // MySQL reads "order" in double quotes as a constant text and sorts nothing.
+        config(['database.connections.mysql' => ['driver' => 'mysql', 'host' => 'none', 'database' => 'none', 'prefix' => '']]);
+
+        $sql = Filable::on('mysql')->toSql();
+
+        $this->assertStringContainsString('`order` ASC', $sql);
+        $this->assertStringNotContainsString('"', $sql);
     }
 }

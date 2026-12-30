@@ -59,7 +59,8 @@
         "laravel/pint": "^1.22",
         "orchestra/testbench": "^10.4",
         "phpunit/phpunit": "^12.2",
-        "spatie/image": "^3.8"
+        "spatie/image": "^3.8",
+        "rregeer/phpunit-coverage-check": "^0.3.1"
     },
     "suggest": {
         "blax-software/laravel-roles": "For access control on files via roles & permissions.",
@@ -74,5 +75,12 @@
         }
     },
     "minimum-stability": "dev",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "scripts": {
+        "test": "@php vendor/bin/phpunit",
+        "test:coverage": [
+            "@php -d pcov.enabled=1 -d pcov.directory=. -d memory_limit=1G vendor/bin/phpunit --coverage-clover build/clover.xml",
+            "@php vendor/bin/coverage-check build/clover.xml 100"
+        ]
+    }
 }

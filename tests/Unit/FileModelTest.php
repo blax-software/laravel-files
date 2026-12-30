@@ -2,6 +2,8 @@
 
 namespace Blax\Files\Tests\Unit;
 
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Workbench\App\Models\User;
 use Blax\Files\Enums\FileLinkType;
 use Blax\Files\Models\File;
 use Blax\Files\Tests\TestCase;
@@ -222,7 +224,7 @@ class FileModelTest extends TestCase
 
     public function test_deleting_file_removes_contents_and_filables()
     {
-        $user = \Workbench\App\Models\User::create(['name' => 'Jane', 'email' => 'jane@test.com']);
+        $user = \Workbench\App\Models\User::create(['name' => 'Jane', 'email' => 'jane@example.com']);
         $file = File::create(['name' => 'bye']);
         $file->putContents('farewell');
 
@@ -391,5 +393,39 @@ class FileModelTest extends TestCase
         $this->assertArrayHasKey('size_human', $array);
         $this->assertEquals('2 KB', $array['size_human']);
         $this->assertStringContainsString('warehouse', $array['url']);
+    }
+
+    // ─── owner, sources and missing contents ───────────────────────
+
+    public function test_a_file_leads_to_its_owner()
+    {
+        config(['auth.providers.users.model' => User::class]);
+        $user = User::create(['name' => 'Ada', 'email' => 'ada@example.com']);
+
+        $this->assertTrue(File::create(['user_id' => $user->id])->user->is($user));
+        $this->assertNull(File::create()->user);
+    }
+
+    public function test_put_contents_from_path_copies_the_source()
+    {
+        $source = tempnam(sys_get_temp_dir(), 'files-test');
+        file_put_contents($source, 'from disk');
+
+        try {
+            $file = File::create(['name' => 'copy'])->putContentsFromPath($source);
+
+            $this->assertSame('from disk', $file->getContents());
+            $this->assertSame(9, $file->fresh()->size);
+            $this->assertFileExists($source);
+        } finally {
+            unlink($source);
+        }
+    }
+
+    public function test_download_of_a_file_without_contents_is_a_404()
+    {
+        $this->expectException(NotFoundHttpException::class);
+
+        File::create(['name' => 'lost', 'extension' => 'txt'])->download();
     }
 }

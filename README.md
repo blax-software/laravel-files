@@ -90,7 +90,8 @@ echo $avatar->size_human; // → "2.4 MB"
 ## Testing
 
 ```bash
-composer test
+composer test            # the suite
+composer test:coverage   # the same, fails when a line of src/ has no test (needs pcov)
 # or
 ./vendor/bin/phpunit
 ```

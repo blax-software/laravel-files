@@ -5,6 +5,7 @@ namespace Blax\Files\Services;
 use Blax\Files\Models\File;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use League\Flysystem\PathTraversalDetected;
 
 class WarehouseService
 {
@@ -34,14 +35,28 @@ class WarehouseService
             return $file;
         }
 
-        // 3. Try as static asset path
-        $file = static::searchAssetPath($identifier);
-        if ($file) {
-            return $file;
-        }
+        try {
+            // 3. Try as static asset path
+            $file = static::searchAssetPath($identifier);
+            if ($file) {
+                return $file;
+            }
 
-        // 4. Try raw storage path
-        return static::searchStoragePath($identifier);
+            // 4. Try raw storage path
+            return static::searchStoragePath($identifier);
+        } catch (PathTraversalDetected) {
+            // "../" out of the disk: nothing to find there
+            return null;
+        }
+    }
+
+    /**
+     * Look a record up through the configured model, so that its
+     * canBeAccessedBy() decides about access.
+     */
+    protected static function findRecord(mixed $id): ?File
+    {
+        return config('files.models.file', File::class)::find($id);
     }
 
     /**
@@ -49,7 +64,7 @@ class WarehouseService
      */
     protected static function searchByUuid(string $identifier): ?File
     {
-        return File::find($identifier);
+        return static::findRecord($identifier);
     }
 
     /**
@@ -60,7 +75,7 @@ class WarehouseService
         try {
             $decryptedId = decrypt($identifier);
             if ($decryptedId) {
-                return File::find($decryptedId);
+                return static::findRecord($decryptedId);
             }
         } catch (\Exception $e) {
             // Not an encrypted ID — ignore

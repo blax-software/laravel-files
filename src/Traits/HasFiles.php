@@ -22,6 +22,7 @@ trait HasFiles
             config('files.models.file', File::class),
             'filable',
             config('files.table_names.filables', 'filables'),
+            relatedPivotKey: 'file_id',
         )
             ->using(config('files.models.filable', Filable::class))
             ->withPivot(['id', 'as', 'order', 'meta'])
@@ -172,7 +173,7 @@ trait HasFiles
 
         $query = $this->files()->newPivotQuery()
             ->where('file_id', $fileId)
-            ->where('filable_type', static::class)
+            ->where('filable_type', $this->getMorphClass())
             ->where('filable_id', $this->getKey());
 
         if ($as !== null) {
@@ -192,7 +193,7 @@ trait HasFiles
         $value = $type instanceof FileLinkType ? $type->value : $type;
 
         $this->files()->newPivotQuery()
-            ->where('filable_type', static::class)
+            ->where('filable_type', $this->getMorphClass())
             ->where('filable_id', $this->getKey())
             ->where('as', $value)
             ->delete();
@@ -297,7 +298,7 @@ trait HasFiles
         foreach ($fileIds as $index => $fileId) {
             $query = $this->files()->newPivotQuery()
                 ->where('file_id', $fileId)
-                ->where('filable_type', static::class)
+                ->where('filable_type', $this->getMorphClass())
                 ->where('filable_id', $this->getKey());
 
             if ($asValue !== null) {

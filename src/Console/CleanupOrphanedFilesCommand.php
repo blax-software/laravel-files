@@ -15,10 +15,16 @@ class CleanupOrphanedFilesCommand extends Command
 
     public function handle(): int
     {
+        if (! is_numeric($this->option('days'))) {
+            $this->error('--days must be a number.');
+
+            return self::FAILURE;
+        }
+
         $days = (int) $this->option('days');
         $dryRun = $this->option('dry-run');
 
-        $query = File::orphaned()
+        $query = config('files.models.file', File::class)::orphaned()
             ->where('created_at', '<', now()->subDays($days));
 
         $count = $query->count();
@@ -32,7 +38,8 @@ class CleanupOrphanedFilesCommand extends Command
         $this->info(($dryRun ? '[DRY RUN] Would delete' : 'Deleting') . " {$count} orphaned file(s) older than {$days} days…");
 
         if (! $dryRun) {
-            $query->each(function (File $file) {
+            // By id, not by page: deleting while paging skips rows.
+            $query->eachById(function (File $file) {
                 $file->delete();
             });
 

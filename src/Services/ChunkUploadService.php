@@ -58,6 +58,11 @@ class ChunkUploadService
             abort(404, 'Upload session not found or expired.');
         }
 
+        // Counting it would complete the upload while a real chunk is missing.
+        if ($chunkIndex < 0 || $chunkIndex >= $meta['total_chunks']) {
+            abort(422, 'Chunk index is outside the announced number of chunks.');
+        }
+
         $tempDir = $meta['temp_dir'];
         $disk = config('files.disk', 'local');
 

@@ -87,7 +87,7 @@ class File extends Model
 
     public function filables()
     {
-        return $this->hasMany(config('files.models.filable', Filable::class));
+        return $this->hasMany(config('files.models.filable', Filable::class), 'file_id');
     }
 
     /*
@@ -183,6 +183,7 @@ class File extends Model
     public function putContents(string $contents): static
     {
         Storage::disk($this->disk)->put($this->relativepath, $contents);
+        $this->deleteResizedVariants();
 
         if (! $this->extension) {
             $finfo = new \finfo(FILEINFO_MIME_TYPE);
@@ -235,17 +236,28 @@ class File extends Model
     {
         Storage::disk($this->disk)->delete($this->relativepath);
 
-        // Remove resized variants
-        $dir = pathinfo($this->path, PATHINFO_DIRNAME);
-        $resizedDir = $dir . '/resized';
-        if (is_dir($resizedDir)) {
-            $files = glob($resizedDir . '/' . basename($this->relativepath) . '*');
-            foreach ($files as $f) {
-                @unlink($f);
-            }
-        }
+        $this->deleteResizedVariants();
 
         return $this;
+    }
+
+    /**
+     * Remove the cached resized variants. They are named after the file without
+     * its extension ("one.png" is cached as "one.100x100.png.webp").
+     */
+    protected function deleteResizedVariants(): void
+    {
+        $resizedDir = pathinfo($this->path, PATHINFO_DIRNAME) . '/resized';
+        $name = basename((string) $this->relativepath);
+        if ($name === '' || ! is_dir($resizedDir)) {
+            return;
+        }
+
+        foreach (scandir($resizedDir) as $variant) {
+            if (str_starts_with($variant, $name) || str_starts_with($variant, pathinfo($name, PATHINFO_FILENAME) . '.')) {
+                @unlink($resizedDir . '/' . $variant);
+            }
+        }
     }
 
     /*
@@ -302,9 +314,15 @@ class File extends Model
     |--------------------------------------------------------------------------
     */
 
+    /** Whether the suggested spatie/image package is there to resize with. */
+    protected static function imageLibraryInstalled(): bool
+    {
+        return class_exists(\Spatie\Image\Image::class);
+    }
+
     public function resolveResizedPath(\Illuminate\Http\Request $request): string
     {
-        if (! class_exists(\Spatie\Image\Image::class)) {
+        if (! static::imageLibraryInstalled()) {
             return $this->path;
         }
 
@@ -317,8 +335,14 @@ class File extends Model
             return $this->path;
         }
 
-        $size = $request->get('size', '');
-        $parts = explode('x', $size);
+        // A parameter sent as an array ("size[]=300") counts as not sent.
+        $text = function (string $key, ?string $default = null) use ($request): ?string {
+            $value = $request->get($key, $default);
+
+            return is_scalar($value) ? (string) $value : $default;
+        };
+
+        $parts = explode('x', $text('size', ''));
         $width = $parts[0] ?? null;
         $height = $parts[1] ?? $width;
 
@@ -326,7 +350,7 @@ class File extends Model
         $webp = filter_var($request->get('webp', $config['webp_conversion'] ?? true), FILTER_VALIDATE_BOOLEAN);
         $cached = filter_var($request->get('cached', true), FILTER_VALIDATE_BOOLEAN);
         $rounding = filter_var($request->get('rounding', $config['round_dimensions'] ?? true), FILTER_VALIDATE_BOOLEAN);
-        $position = $request->get('position', 'cover');
+        $position = $text('position', 'cover');
 
         return $this->resizedPath(
             $width,
@@ -336,8 +360,8 @@ class File extends Model
             cached: $cached,
             quality: $quality,
             position: $position,
-            canvasX: $request->get('canvasX'),
-            canvasY: $request->get('canvasY'),
+            canvasX: $text('canvasX'),
+            canvasY: $text('canvasY'),
             offsetX: (int) $request->get('x', 0),
             offsetY: (int) $request->get('y', 0),
         );
@@ -391,6 +415,16 @@ class File extends Model
             }
         }
 
+        // These come straight from the URL and end up in a file name: only known
+        // positions, whole numbers and a plain extension, so that nobody can
+        // steer the cache file out of its folder.
+        if (! in_array($position, ['contain', 'fill', 'max', 'stretch'], true)) {
+            $position = 'cover';
+        }
+        $canvasX = (int) $canvasX;
+        $canvasY = (int) $canvasY;
+        $ext = preg_replace('/[^a-z0-9.+_-]/', '', $ext);
+
         // Build cache key
         $dir = pathinfo($path, PATHINFO_DIRNAME);
         $resizedDir = $dir . '/resized';
@@ -406,7 +440,7 @@ class File extends Model
             $cacheKey .= '.q' . $quality;
         }
         if ($canvasX || $canvasY) {
-            $cacheKey .= '.c' . ($canvasX ?: 0) . 'x' . ($canvasY ?: 0);
+            $cacheKey .= '.c' . $canvasX . 'x' . $canvasY;
         }
         if ($offsetX || $offsetY) {
             $cacheKey .= '.o' . $offsetX . 'x' . $offsetY;
@@ -488,8 +522,8 @@ class File extends Model
                 );
 
             if ($canvasX || $canvasY) {
-                $cWidth = $canvasX ? (int) $canvasX : (int) $width;
-                $cHeight = $canvasY ? (int) $canvasY : (int) $height;
+                $cWidth = $canvasX ?: (int) $width;
+                $cHeight = $canvasY ?: (int) $height;
                 $image->resizeCanvas(
                     $cWidth,
                     $cHeight,
@@ -544,6 +578,8 @@ class File extends Model
             }
         }
 
+        // Not covered: the imagick extension is not part of the test environment.
+        // @codeCoverageIgnoreStart
         if (class_exists(\Imagick::class)) {
             try {
                 $pre = new \Imagick;
@@ -556,6 +592,7 @@ class File extends Model
                 // Let the main pipeline throw and take the fallback branch.
             }
         }
+        // @codeCoverageIgnoreEnd
     }
 
     /*

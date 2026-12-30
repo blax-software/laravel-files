@@ -54,7 +54,10 @@ class Filable extends MorphPivot
 
     public function scopeOrdered($query)
     {
-        return $query->orderByRaw('CASE WHEN "order" IS NULL THEN 1 ELSE 0 END, "order" ASC');
+        // Quoted by the grammar: MySQL reads "order" as a text, not as the column.
+        $order = $query->getQuery()->getGrammar()->wrap('order');
+
+        return $query->orderByRaw("CASE WHEN {$order} IS NULL THEN 1 ELSE 0 END, {$order} ASC");
     }
 
     public function scopeAs($query, string|FileLinkType $type)

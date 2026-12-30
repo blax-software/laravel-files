@@ -10,4 +10,4 @@ composer.lock
 *.swo
 .DS_Store
 Thumbs.db
-workbench/
+build
